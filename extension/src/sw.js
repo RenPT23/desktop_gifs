@@ -10,7 +10,14 @@
 // in storage once read, so the API keeps working when tenor.com itself cannot
 // be reached.
 
-const SPOOFED_UA = "Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+// Keep UA_MODE equal to MODE in main.js: 'off', 'mweb' or 'android'.
+const UA_MODE = 'android'
+const APP_VERSION = '21.47.483'
+const UAS = {
+  mweb: "Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+  android: `com.google.android.youtube/${APP_VERSION} (Linux; U; Android 15; Pixel 8 Build/AP3A) gzip`,
+}
+const SPOOFED_UA = UAS[UA_MODE] || null
 
 const TENOR = 'https://tenor.com';
 const TENOR_API = 'https://tenor.googleapis.com/v2';
@@ -65,6 +72,7 @@ chrome.webRequest.onBeforeSendHeaders.addListener(
     const path = new URL(details.url).pathname
     if (path === "/youtubei/v1/comment/create_comment" || path === "/youtubei/v1/comment/create_comment_reply") {
       const headers = details.requestHeaders
+      if (!SPOOFED_UA) return
       const ua = headers.find(h => h.name.toLowerCase() === "user-agent")
       if (ua) {
         ua.value = SPOOFED_UA
