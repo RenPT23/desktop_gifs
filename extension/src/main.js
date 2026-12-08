@@ -48,6 +48,67 @@
   // nothing, so trying again cannot post twice.
   const RETRY_DELAYS_MS = [1000, 1500, 2000, 2000, 2500, 2500, 3000, 3000, 3000, 3000, 3000];
 
+  // Experiment (0.2.0-dev): make the request body and client headers say the
+  // same thing as the spoofed User-Agent set in sw.js. mode is 'off' (send
+  // YouTube's own context untouched), 'mweb' or 'android'. Keep UA_MODE in
+  // sw.js equal to this mode. Replace the placeholders / guesses with the real
+  // values of your device and app.
+  const MODE = 'android';
+  const APP_VERSION = '21.47.483';
+  const PROFILES = {
+    mweb: {
+      origin: 'https://m.youtube.com',
+      headerName: '2',
+      version: 'COPY_FROM_BASELINE', // from a real m.youtube.com request
+      client: {
+        clientName: 'MWEB',
+        clientVersion: 'COPY_FROM_BASELINE',
+        platform: 'MOBILE',
+        clientFormFactor: 'SMALL_FORM_FACTOR',
+        userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+        osName: 'Android',
+        osVersion: '15',
+        deviceMake: 'Google',
+        deviceModel: 'Pixel 8',
+        browserName: 'Chrome Mobile',
+        browserVersion: '131.0.0.0',
+      },
+    },
+    android: {
+      origin: null, // the app sends no Origin, Referer or X-Origin
+      headerName: '3',
+      version: APP_VERSION,
+      client: {
+        clientName: 'ANDROID',
+        clientVersion: APP_VERSION,
+        androidSdkVersion: 35,        // Android 15; use your phone's value
+        platform: 'MOBILE',
+        osName: 'Android',
+        osVersion: '15',              // your phone's Android version
+        deviceMake: 'Google',         // your phone's make and model
+        deviceModel: 'Pixel 8',
+        userAgent: 'com.google.android.youtube/' + APP_VERSION + ' (Linux; U; Android 15; Pixel 8 Build/AP3A) gzip',
+      },
+    },
+  };
+
+  // Returns the mode that was really applied, for the console report.
+  function asMobile(body, headers) {
+    const p = PROFILES[MODE];
+    if (!p) return 'off';
+    if (p.version === 'COPY_FROM_BASELINE') {
+      console.warn('Desktop GIFs: ' + MODE + ' profile still has a placeholder version; body left unchanged');
+      return 'off';
+    }
+    const c = body.context && body.context.client;
+    if (!c) return 'off';
+    Object.assign(c, p.client);
+    headers.set('x-youtube-client-name', p.headerName);
+    headers.set('x-youtube-client-version', p.version);
+    if (p.origin) headers.set('x-origin', p.origin); else headers.delete('x-origin');
+    return MODE;
+  }
+
   // nonce -> { id, ratedG, expires }
   const armed = new Map();
 
@@ -139,6 +200,7 @@
     body.tenorId = id;
     const headers = parsed.headers;
     headers.delete('content-encoding');
+    const appliedMode = asMobile(body, headers);
     const payload = JSON.stringify(body);
     // A request body can be read only once, so every try builds its own.
     const send = () => (input instanceof Request
@@ -184,6 +246,7 @@
       console.warn('Desktop GIFs: comment not confirmed', JSON.stringify({
         endpoint: /create_comment_reply(\?|$)/.test(url) ? 'create_comment_reply' : 'create_comment',
         tenorId: id,
+        mode: appliedMode,
         ratedG: entry.ratedG,
         hasText: !!ownText,
         kind: verdict.kind,
